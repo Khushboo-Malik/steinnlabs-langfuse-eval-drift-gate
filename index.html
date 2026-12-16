@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Langfuse Trace &amp; Eval Regression Gate | Unofficial Concept for Steinn Labs</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      --bg: #f8fafc; --surface: #ffffff; --subtle: #f1f5f9;
+      --border: #e2e8f0; --border-strong: #cbd5e1;
+      --text: #0f172a; --muted: #475569; --soft: #64748b;
+      --primary: #6d28d9; --primary-soft: rgba(109, 40, 217, 0.08);
+      --ok: #059669; --ok-soft: rgba(5, 150, 105, 0.1);
+      --warn: #b45309; --warn-soft: rgba(180, 83, 9, 0.12);
+      --bad: #dc2626; --bad-soft: rgba(220, 38, 38, 0.1);
+    }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 22px 18px 44px; }
+
+    .note-hero {
+      background: #2e1065; color: #f8fafc; border-left: 4px solid #a78bfa;
+      border-radius: 10px; padding: 16px 20px; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+    }
+    .note-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .note-eyebrow { font-size: 11.5px; font-weight: 700; color: #ddd6fe; text-transform: uppercase; letter-spacing: 0.05em; }
+    .note-tag { font-size: 12px; color: #ede9fe; background: rgba(255,255,255,0.1); padding: 2px 10px; border-radius: 999px; }
+    .note-body { margin: 0; font-size: 14px; color: #f5f3ff; line-height: 1.55; }
+
+    .controls-bar {
+      margin-top: 20px; display: flex; flex-wrap: wrap; align-items: center;
+      justify-content: space-between; gap: 14px;
+    }
+    .title-block h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+    .title-block p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+    .seg-group { display: inline-flex; background: var(--subtle); padding: 3px; border-radius: 8px; border: 1px solid var(--border); }
+    .seg-btn {
+      border: 0; background: transparent; color: var(--muted); font-size: 12.5px;
+      font-weight: 500; padding: 6px 11px; border-radius: 6px; cursor: pointer;
+    }
+    .seg-btn.active { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(15,23,42,0.08); }
+
+    .summary-strip { margin-top: 16px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .metric-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 13px 15px; }
+    .metric-label { font-size: 12px; color: var(--soft); margin-bottom: 4px; }
+    .metric-val { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+
+    .pill { display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+    .pill-ok { background: var(--ok-soft); color: var(--ok); }
+    .pill-warn { background: var(--warn-soft); color: var(--warn); }
+    .pill-bad { background: var(--bad-soft); color: var(--bad); }
+
+    .grid-main { margin-top: 16px; display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; align-items: start; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    .card-head {
+      padding: 11px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: var(--subtle); font-weight: 600; font-size: 13px;
+    }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; font-size: 11.5px; color: var(--soft); padding: 9px 12px; border-bottom: 1px solid var(--border); background: #fafbfc; }
+    td { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    tr.trace-row { cursor: pointer; }
+    tr.trace-row:hover { background: #f8fafc; }
+    tr.trace-row.selected { background: var(--primary-soft); }
+
+    .panel-body { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .diff-box {
+      border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 12.5px;
+    }
+    .diff-box.bad { border-color: #fecaca; background: #fef2f2; }
+    .diff-box.ok { border-color: #a7f3d0; background: #ecfdf5; }
+    .footer { margin-top: 18px; font-size: 12px; color: var(--soft); text-align: center; }
+
+    @media (max-width: 860px) {
+      .summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-main { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <section class="note-hero" aria-label="Prototype note">
+      <div class="note-top">
+        <span class="note-eyebrow">Prototype Note</span>
+        <span class="note-tag">Unofficial Concept for Steinn Labs by Khushboo Malik</span>
+      </div>
+      <p class="note-body">
+        I was looking at Steinn Labs' AI Evaluation Engineer role around Python harnesses and Langfuse observability, and realized prompt or model updates can pass average accuracy while silently regressing JSON schema validity or latency on tricky traces. So I built this trace regression gate on sample data to show how release checks fit in. Would love to hear what you think!
+      </p>
+    </section>
+
+    <div class="controls-bar">
+      <div class="title-block">
+        <h1>Langfuse Trace &amp; Eval Regression Gate</h1>
+        <p>Slice-level F1, schema validation, and token-cost checks comparing baseline vs candidate prompts</p>
+      </div>
+      <div class="seg-group" role="tablist" aria-label="Candidate release">
+        <button class="seg-btn active" data-rel="v2_4">Candidate v2.4 (Drift)</button>
+        <button class="seg-btn" data-rel="v2_5">Candidate v2.5 (Fixed)</button>
+      </div>
+    </div>
+
+    <div class="summary-strip" id="summaryStrip"></div>
+
+    <div class="grid-main">
+      <div class="card">
+        <div class="card-head">
+          <span>Golden Eval Dataset (Langfuse Traces)</span>
+          <span class="mono" style="font-size:11.5px;color:var(--soft)">4 slices</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Trace ID &amp; Slice</th>
+                <th>Base F1</th>
+                <th>Cand F1</th>
+                <th>Schema</th>
+                <th>Cost</th>
+              </tr>
+            </thead>
+            <tbody id="traceRows"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <span>Trace Failure &amp; Judge Diff</span>
+          <span class="mono" style="font-size:11.5px;color:var(--soft)" id="selTraceId"></span>
+        </div>
+        <div class="panel-body" id="diffPanel"></div>
+      </div>
+    </div>
+
+    <div class="footer">
+      Unofficial concept by Khushboo Malik for Steinn Labs · Synthetic Langfuse spans &amp; masked key (<span class="mono">lf_pk_••••(sample_token_masked)</span>)
+    </div>
+  </div>
+
+  <script>
+    const RELEASES = {
+      v2_4: {
+        verdict: 'BLOCKED',
+        avgF1: '0.83',
+        schemaRate: '75%',
+        p95Ms: '1,420ms',
+        traces: [
+          { id: 'tr_901', slice: 'Multi-turn Tool Call', baseF1: '0.86', candF1: '0.89', schema: 'Pass', cost: '$0.018', bad: false, baselineOut: 'Valid JSON {tool:"lookup_order", id:"ORD-88"}', candOut: 'Valid JSON {tool:"lookup_order", id:"ORD-88"}', reason: 'Improved entity extraction (+0.03 F1).' },
+          { id: 'tr_902', slice: 'Edge-Case Empty Context', baseF1: '0.82', candF1: '0.58', schema: 'Fail', cost: '$0.024', bad: true, baselineOut: 'Valid JSON {answer:"Insufficient context", cite:null}', candOut: 'Markdown prose wrapping JSON + hallucinated SLA date', reason: 'Broke strict JSON schema and hallucinated ungrounded date (-0.24 F1).' },
+          { id: 'tr_903', slice: 'Code Diff Citation', baseF1: '0.88', candF1: '0.91', schema: 'Pass', cost: '$0.021', bad: false, baselineOut: 'Valid JSON {line:42, ref:"auth.py"}', candOut: 'Valid JSON {line:42, ref:"auth.py"}', reason: 'Clean citation match.' },
+          { id: 'tr_904', slice: 'Long Context (18k tok)', baseF1: '0.85', candF1: '0.94', schema: 'Pass', cost: '$0.039', bad: false, baselineOut: 'Valid JSON {summary:"..."}', candOut: 'Valid JSON {summary:"..."}', reason: 'Higher recall on tail paragraphs.' }
+        ]
+      },
+      v2_5: {
+        verdict: 'PROMOTE',
+        avgF1: '0.91',
+        schemaRate: '100%',
+        p95Ms: '980ms',
+        traces: [
+          { id: 'tr_901', slice: 'Multi-turn Tool Call', baseF1: '0.86', candF1: '0.90', schema: 'Pass', cost: '$0.016', bad: false, baselineOut: 'Valid JSON {tool:"lookup_order", id:"ORD-88"}', candOut: 'Valid JSON {tool:"lookup_order", id:"ORD-88"}', reason: 'Maintained tool accuracy at lower token cost.' },
+          { id: 'tr_902', slice: 'Edge-Case Empty Context', baseF1: '0.82', candF1: '0.89', schema: 'Pass', cost: '$0.017', bad: false, baselineOut: 'Valid JSON {answer:"Insufficient context", cite:null}', candOut: 'Valid JSON {answer:"Insufficient context", cite:null}', reason: 'Constrained decoding + few-shot abstain example restored schema validity.' },
+          { id: 'tr_903', slice: 'Code Diff Citation', baseF1: '0.88', candF1: '0.92', schema: 'Pass', cost: '$0.019', bad: false, baselineOut: 'Valid JSON {line:42, ref:"auth.py"}', candOut: 'Valid JSON {line:42, ref:"auth.py"}', reason: 'Zero regression.' },
+          { id: 'tr_904', slice: 'Long Context (18k tok)', baseF1: '0.85', candF1: '0.94', schema: 'Pass', cost: '$0.031', bad: false, baselineOut: 'Valid JSON {summary:"..."}', candOut: 'Valid JSON {summary:"..."}', reason: 'All 4 slices pass >=0.85 F1 threshold.' }
+        ]
+      }
+    };
+
+    let rel = 'v2_4';
+    let selId = 'tr_902';
+
+    function render() {
+      const r = RELEASES[rel];
+      const blocked = r.verdict === 'BLOCKED';
+
+      document.getElementById('summaryStrip').innerHTML = `
+        <div class="metric-card">
+          <div class="metric-label">Release Gate</div>
+          <div class="metric-val">${r.verdict} <span class="pill ${blocked ? 'pill-bad' : 'pill-ok'}">${blocked ? '1 Slice Failed' : 'Safe to Ship'}</span></div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Mean Eval F1</div>
+          <div class="metric-val">${r.avgF1} <span class="pill ${parseFloat(r.avgF1) >= 0.85 ? 'pill-ok' : 'pill-warn'}">Target &ge; 0.85</span></div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">JSON Schema Valid</div>
+          <div class="metric-val">${r.schemaRate} <span class="pill ${r.schemaRate === '100%' ? 'pill-ok' : 'pill-bad'}">${r.schemaRate === '100%' ? 'Zero Break' : 'Parser Error'}</span></div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">P95 Trace Latency</div>
+          <div class="metric-val">${r.p95Ms} <span class="pill pill-ok">SLA &le; 1500ms</span></div>
+        </div>
+      `;
+
+      document.getElementById('traceRows').innerHTML = r.traces.map(t => `
+        <tr class="trace-row ${t.id === selId ? 'selected' : ''}" data-id="${t.id}">
+          <td><strong class="mono">${t.id}</strong><br><span style="font-size:12px;color:var(--soft)">${t.slice}</span></td>
+          <td>${t.baseF1}</td>
+          <td><strong>${t.candF1}</strong></td>
+          <td><span class="pill ${t.schema === 'Pass' ? 'pill-ok' : 'pill-bad'}">${t.schema}</span></td>
+          <td class="mono">${t.cost}</td>
+        </tr>
+      `).join('');
+
+      document.querySelectorAll('.trace-row').forEach(row => {
+        row.onclick = () => { selId = row.dataset.id; render(); };
+      });
+
+      const cur = r.traces.find(t => t.id === selId) || r.traces[0];
+      document.getElementById('selTraceId').textContent = `${cur.id} · ${cur.slice}`;
+      document.getElementById('diffPanel').innerHTML = `
+        <div class="diff-box ${cur.bad ? 'bad' : 'ok'}">
+          <strong>Judge Verdict:</strong> ${cur.reason}
+        </div>
+        <div class="diff-box">
+          <div style="font-size:11.5px;color:var(--soft);margin-bottom:4px">BASELINE OUTPUT (F1 ${cur.baseF1})</div>
+          <div class="mono" style="font-size:12px">${cur.baselineOut}</div>
+        </div>
+        <div class="diff-box">
+          <div style="font-size:11.5px;color:var(--soft);margin-bottom:4px">CANDIDATE OUTPUT (F1 ${cur.candF1})</div>
+          <div class="mono" style="font-size:12px">${cur.candOut}</div>
+        </div>
+      `;
+    }
+
+    document.querySelectorAll('.seg-btn').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        rel = btn.dataset.rel;
+        render();
+      };
+    });
+
+    render();
+  </script>
+</body>
+</html>
